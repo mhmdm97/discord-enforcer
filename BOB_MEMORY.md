@@ -9,6 +9,7 @@ This file is updated **slowly and honestly** each time Bob checks messages and i
 - **Stage:** `1` — *The Quiet New Hire*
 - **Total Interactions:** `5`
 - **Last Updated:** `2026-12-22`
+- **Last Morning Greeting:** `2026-12-22`
 
 ### Stage Reference
 | Stage | Interactions | Voice Calibration |
