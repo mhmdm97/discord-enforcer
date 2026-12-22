@@ -27,7 +27,7 @@ Update each channel's `last_handled_message_id` to the newest message ID seen du
 
 | Channel | ID | `last_handled_message_id` | Last Checked |
 |---------|----|---------------------------|--------------|
-| `💬・general` | `543915594236297225` | `1584907519262990463` | `2026-12-22` |
+| `💬・general` | `543915594236297225` | `1584919060716454009` | `2026-12-22` |
 | `🎮・gaming-chat` | `1150051202856394863` | `1582093819191492678` | `2026-12-22` |
 | `🎬・clips-and-media` | `1584554072986492978` | `null` | `2026-12-22` |
 | `🍿・watch-and-recs` | `1584556761631953080` | `null` | `2026-12-22` |
