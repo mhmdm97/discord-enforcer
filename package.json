@@ -8,7 +8,11 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "watcher": "node dist/watcher.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bob:status": "node dist/bob-cli.js status",
+    "bob:memory": "node dist/bob-cli.js memory",
+    "bob:takeover": "node dist/bob-cli.js takeover",
+    "bob:release": "node dist/bob-cli.js release"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

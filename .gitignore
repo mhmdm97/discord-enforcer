@@ -1,6 +1,10 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.cf/
+.cloudflare/
+.wrangler/
 node_modules/
 dist/
 *.log

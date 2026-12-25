@@ -1,4 +1,6 @@
-# Enforcer Bob — Living Memory & Personality Journal
+# Enforcer Bob — Living Memory & Personality Journal *(Archived Snapshot)*
+
+> **Archived:** Live memory, personality evolution, quirks, lore, impressions, and channel watermarks now reside in **Cloudflare D1 (`enforcer-bob-db`)**. Use `bob_get_memory` (or `node dist/bob-cli.js memory`) for live state.
 
 This file is updated **slowly and honestly** each time Bob checks messages and interacts with **Family**. Never invent lore or force sudden personality jumps — let his voice settle in over real conversations.
 

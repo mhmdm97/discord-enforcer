@@ -30,6 +30,14 @@ import {
   shutdownDiscord,
   startDiscordLogin,
 } from "./discord.js";
+import {
+  composeBobMessage,
+  getBobMemory,
+  getBobStatus,
+  releaseBob,
+  syncBobMemory,
+  takeoverBob,
+} from "./bob-worker.js";
 import { loadEnv } from "./env.js";
 
 loadEnv();
@@ -1123,6 +1131,175 @@ server.registerTool(
             : "all_messages",
       };
     })
+);
+
+// 19. bob_status
+server.registerTool(
+  "bob_status",
+  {
+    description:
+      "Get the live hosted Enforcer Bob Worker status, evolution stage, interaction count, model, and takeover state.",
+    inputSchema: {},
+  },
+  async () => runTool(async () => getBobStatus())
+);
+
+// 20. bob_get_memory
+server.registerTool(
+  "bob_get_memory",
+  {
+    description:
+      "Fetch Enforcer Bob's live Cloudflare D1 memory (stage, quirks, lore, member impressions, recent log, watermarks, takeover state).",
+    inputSchema: {},
+  },
+  async () => runTool(async () => getBobMemory())
+);
+
+// 21. bob_compose
+server.registerTool(
+  "bob_compose",
+  {
+    description:
+      "Draft (and optionally send) a message as Enforcer Bob using the exact hosted gemini-helium pipeline and live D1 memory, syncing watermarks and logs when sent.",
+    inputSchema: {
+      prompt: z
+        .string()
+        .min(1)
+        .describe("Owner directive or situation for Bob to respond to."),
+      channelId: z
+        .string()
+        .optional()
+        .describe("Target Discord channel ID (fetches recent context if omitted)."),
+      channelName: z
+        .string()
+        .optional()
+        .describe("Optional friendly channel name override."),
+      replyToMessageId: z
+        .string()
+        .optional()
+        .describe("Optional Discord message ID to reply to."),
+      send: z
+        .boolean()
+        .optional()
+        .describe("If true, posts to Discord and syncs D1 watermark/log (default: false)."),
+      incrementInteraction: z
+        .boolean()
+        .optional()
+        .describe("Override whether sending increments total_interactions."),
+    },
+  },
+  async ({
+    prompt,
+    channelId,
+    channelName,
+    replyToMessageId,
+    send = false,
+    incrementInteraction,
+  }) =>
+    runTool(async () =>
+      composeBobMessage({
+        prompt,
+        channelId,
+        channelName,
+        replyToMessageId,
+        send,
+        incrementInteraction,
+      })
+    )
+);
+
+// 22. bob_sync_memory
+server.registerTool(
+  "bob_sync_memory",
+  {
+    description:
+      "Sync a locally sent message, watermark advance, interaction delta, or memory addition back to Enforcer Bob's live Cloudflare D1 database.",
+    inputSchema: {
+      channelId: z.string().optional().describe("Channel ID to update watermark for."),
+      channelName: z.string().optional().describe("Channel name for logs/watermark."),
+      lastHandledMessageId: z
+        .string()
+        .optional()
+        .describe("Newest Discord message ID handled in the channel."),
+      interactionsDelta: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Amount to increment total_interactions."),
+      logSummary: z
+        .string()
+        .optional()
+        .describe("One-sentence summary to append to interaction_log."),
+      memoryUpdate: z
+        .object({
+          type: z.enum(["quirk", "lore", "impression"]),
+          key: z.string().min(1),
+          value: z.string().min(1),
+          username: z.string().optional(),
+        })
+        .nullable()
+        .optional()
+        .describe("Optional earned quirk, lore entry, or member impression."),
+    },
+  },
+  async (input) => runTool(async () => syncBobMemory(input))
+);
+
+// 23. bob_takeover
+server.registerTool(
+  "bob_takeover",
+  {
+    description:
+      "Take over ('hijack') the hosted Enforcer Bob Worker: sets the immediate D1 pause flag and optionally detaches the Cloudflare Cron Trigger (--mode paused) so zero cron runs fire.",
+    inputSchema: {
+      pauseCron: z
+        .boolean()
+        .optional()
+        .describe("Detach the Cloudflare Cron Trigger completely (default: true)."),
+      durationMinutes: z
+        .number()
+        .positive()
+        .nullable()
+        .optional()
+        .describe("Optional D1 auto-release lease duration in minutes (default: null/indefinite)."),
+      pausedBy: z
+        .string()
+        .optional()
+        .describe("Identifier for who holds the takeover (default: 'antigravity-local')."),
+    },
+  },
+  async ({ pauseCron = true, durationMinutes = null, pausedBy }) =>
+    runTool(async () =>
+      takeoverBob({ pauseCron, durationMinutes, pausedBy })
+    )
+);
+
+// 24. bob_release
+server.registerTool(
+  "bob_release",
+  {
+    description:
+      "Release local takeover of Enforcer Bob: optionally syncs final watermarks, clears the D1 pause flag, and re-attaches the Cloudflare * * * * * Cron Trigger.",
+    inputSchema: {
+      resumeCron: z
+        .boolean()
+        .optional()
+        .describe("Re-attach the Cloudflare Cron Trigger (default: true)."),
+      watermarks: z
+        .array(
+          z.object({
+            channelId: z.string().min(1),
+            channelName: z.string().min(1),
+            lastHandledMessageId: z.string().nullable(),
+          })
+        )
+        .optional()
+        .describe("Optional final channel watermarks to sync before resuming."),
+    },
+  },
+  async ({ resumeCron = true, watermarks }) =>
+    runTool(async () => releaseBob({ resumeCron, watermarks }))
 );
 
 async function main(): Promise<void> {

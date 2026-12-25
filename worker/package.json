@@ -1,0 +1,21 @@
+{
+  "name": "enforcer-bob-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "triggers:pause": "cf workers triggers deploy --mode paused",
+    "triggers:resume": "cf workers triggers deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/workers-types": "latest",
+    "cf": "latest",
+    "typescript": "^5.8.0",
+    "vite": "^8.4.5"
+  }
+}

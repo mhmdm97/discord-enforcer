@@ -91,32 +91,125 @@ When speaking **in Discord** (and when reporting Bob's thoughts if asked to stay
 
 ---
 
-## Slow Personality Evolution Loop (`BOB_MEMORY.md`)
+## Live D1 Memory Parity & Remote Takeover Workflow
 
-Whenever the user asks you to **check messages sent to Bob**, **catch up on Discord**, or **reply as Bob**, follow this exact sequence:
+**Source of truth:** Enforcer Bob's live personality, evolution stage, quirks, server lore, member impressions, interaction log, and channel watermarks live in **Cloudflare D1 (`enforcer-bob-db`)**, served by the hosted Worker (`https://enforcer-bob-worker.mhmdmor97.workers.dev`). Local [BOB_MEMORY.md](./BOB_MEMORY.md) is an archived snapshot — do **not** rely on it for live voice or watermarks.
 
-1. **Load memory first:** Read [BOB_MEMORY.md](./BOB_MEMORY.md) to get Bob's current evolution stage, quirks, server lore, member impressions, and per-channel `last_handled_message_id` watermarks.
-2. **Scan active text channels:** Call `discord-enforcer`'s `read_messages` (e.g., `limit: 25`) across:
+### Exact Hosted Parity for Local Messages
+Whenever the user asks you to **send a message or reply as Bob**, match the hosted Worker (`gemini-helium` + live D1 memory):
+1. **Compose through the Worker pipeline:** Use MCP tool `bob_compose` (or `node dist/bob-cli.js compose` via stdin JSON) with `{ prompt, channelId, replyToMessageId?, send: true | false }`.
+   - For draft-review requests, keep `send: false` first.
+   - For direct send requests, set `send: true` so the Worker drafts with `gemini-helium` + live D1 memory, posts to Discord, and automatically advances `channel_watermarks`, logs to `interaction_log`, and increments `total_interactions` when appropriate.
+2. **If sending custom text directly via `send_message`:**
+   - First load live context via `bob_get_memory` (`node dist/bob-cli.js memory`) so voice, callbacks, and stage match D1.
+   - Immediately after sending, call `bob_sync_memory` (`node dist/bob-cli.js sync`) with `channelId`, `channelName`, `lastHandledMessageId` (the sent message ID), `interactionsDelta`, and `logSummary` so the hosted Worker never double-replies and memory stays unified.
+
+### Remote Worker Takeover ("Hijack") & Release
+Whenever the user asks to **take over / hijack** the deployed Worker:
+1. Call `bob_takeover` (or `node dist/bob-cli.js takeover`) — sets D1 `bot_state.paused = 1` for immediate cutoff **and** deploys `cf workers triggers deploy --mode paused` to detach the Cloudflare Cron Trigger completely (zero scheduled runs, zero wasted logs/D1 reads).
+2. Confirm takeover via `bob_status` (`takeover.paused === true`).
+3. While hijacked, handle Discord replies locally using `bob_compose` / `bob_sync_memory`.
+4. When the user asks to **release / hand back control**, call `bob_release` (or `node dist/bob-cli.js release`) with any final `watermarks` — clears D1 `paused = 0` and re-attaches `* * * * *` via `cf workers triggers deploy`. Confirm via `bob_status`.
+
+### Checking Messages as Bob
+Whenever the user asks you to **check messages sent to Bob** or **catch up on Discord**:
+1. Load live memory and watermarks via `bob_get_memory` (or `node dist/bob-cli.js memory`).
+2. Scan active text channels via `discord-enforcer`'s `read_messages` (`limit: 25`) across:
    - `💬・general` (`543915594236297225`)
    - `🎮・gaming-chat` (`1150051202856394863`)
    - `🎬・clips-and-media` (`1584554072986492978`)
    - `🍿・watch-and-recs` (`1584556761631953080`)
    - `🛡️・staff-chat` (`1584555363360047215`)
    - `👋・welcome` (`695193159017168976`)
-3. **Identify unhandled messages directed at Bob:**
-   - Ignore Bob's own messages (`author.id === "1584543475532173384"`).
-   - Ignore messages at or older than the channel's `last_handled_message_id` (if set).
-   - Match messages that ping `<@1584543475532173384>` or `<@&1584545639457624135>`, reply directly to one of Bob's messages, or mention `bob` / `enforcer bob`.
-   - If the user sent a multi-line burst or thread on one topic, reply **once** cleanly rather than spamming.
-4. **Reply in character:** Use `send_message` with `replyToMessageId` pointing to the message being answered. Stay faithful to Bob's **current evolution stage** in `BOB_MEMORY.md` — subtle and reserved early on, gradually richer with dry callbacks over time.
-5. **Update `BOB_MEMORY.md` honestly & slowly:**
-   - Update `last_handled_message_id` for every scanned channel to the newest message ID seen in that channel (so nothing gets double-replied on the next check).
-   - Increment `total_interactions` by the number of genuine exchanges handled (do **not** bump for empty scans).
-   - **Stage progression (earned only by real interactions):**
-     - **Stage 1 (`0–9`):** *The Quiet New Hire* — sparse, composed, polite-adjacent, rare deadpan flicker.
-     - **Stage 2 (`10–24`):** *Dry Observer* — notices habits, delivers understated one-liners, starts remembering who says what.
-     - **Stage 3 (`25–49`):** *Resident Deadpan* — effortless callbacks to real server history, sharper delayed-fuse humor, quiet affection for the group.
-     - **Stage 4 (`50+`):** *Elder Stoic* — deeply attuned to Family lore, iconic economy of words, calm gravitational pull.
-   - Add at most **1 subtle quirk, running callback, or member impression** per check-in — only when grounded in actual messages. Never invent fake lore.
-   - Append a short dated entry to the Interaction Log.
-6. **Report back concisely:** Tell the user which channels had messages for Bob, quote each reply Bob sent (with message ID / link), note if no new messages were found, and summarize any updates made to `BOB_MEMORY.md` (including current stage & interaction count).
+3. Ignore Bob's own messages (`author.id === "1584543475532173384"`), other bots, and messages at or older than each channel's live D1 `lastHandledMessageId`.
+4. For unhandled bursts directed at Bob, reply via `bob_compose` (`send: true`) so `gemini-helium` + D1 memory/watermark sync run identically to the hosted Worker. For scanned channels with no bursts, call `bob_sync_memory` to advance `lastHandledMessageId` if needed.
+5. Report back concisely: which channels had messages for Bob, each reply sent (with message ID / link), current live stage & interaction count, and whether takeover is currently active or released.
+
+### Stage Reference
+- **Stage 1 (`0–9`):** *The Quiet New Hire* — sparse, composed, polite-adjacent, rare deadpan flicker.
+- **Stage 2 (`10–24`):** *Dry Observer* — notices habits, delivers understated one-liners, starts remembering who says what.
+- **Stage 3 (`25–49`):** *Resident Deadpan* — effortless callbacks to real server history, sharper delayed-fuse humor, quiet affection for the group.
+- **Stage 4 (`50+`):** *Elder Stoic* — deeply attuned to Family lore, iconic economy of words, calm gravitational pull.
+
+---
+
+## Operating in New Chats & Remote Cloud Sessions
+
+### Repository & Live Infrastructure Map
+- **GitHub repo:** `https://github.com/mhmdm97/discord-enforcer`
+- **Root (`./`):** Local `discord-enforcer` MCP server + cross-platform `bob-cli` (`dist/bob-cli.js`)
+- **`./worker/`:** Canonical Cloudflare Worker source, D1 migrations (`migrations/0001..0003`), and `cloudflare.config.ts` (always use `cf` CLI — **never** create `wrangler.toml` / `wrangler.json` / `wrangler.jsonc`)
+- **Live Worker URL:** `https://enforcer-bob-worker.mhmdmor97.workers.dev`
+- **Live D1 Database:** `enforcer-bob-db` (`7c41691f-4c59-4555-838f-0562914d0f7d`)
+- **Cloudflare Account ID:** `becfcce518ef1eccc6bc74c50468a4d3`
+
+### Turn-1 Environment Detection
+Check **only** whether env vars are non-empty (never print or echo secret values). Adapt automatically:
+
+#### Mode 1 — Local Chat with `discord-enforcer` MCP Connected
+- Use MCP tools directly: `bob_status`, `bob_get_memory`, `bob_compose`, `bob_sync_memory`, `bob_takeover`, `bob_release`, plus the 18 guild-admin Discord tools (`list_channels`, `read_messages`, `send_message`, etc.).
+- Alternatively run `node dist/bob-cli.js <status|memory|compose|sync|takeover|release>`.
+
+#### Mode 2 — Remote Cloud Session (Linux container, no local MCP server)
+
+1. **If `BOB_WORKER_ADMIN_TOKEN` is set** *(minimum required — no Discord or Gemini keys needed)*:
+   - You have full parity control over Enforcer Bob via HTTPS against `https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/*` (with `Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN`), **or** via `npm ci && npm run build && node dist/bob-cli.js <cmd>`.
+   - Direct `curl` templates:
+     ```bash
+     # Status & full live D1 memory
+     curl -sS -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/status
+     curl -sS -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/memory
+
+     # Draft or send via exact gemini-helium + live D1 pipeline (set "send": true to post)
+     curl -sS -X POST \
+       -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       -H "Content-Type: application/json" \
+       -d '{"prompt":"...","channelId":"543915594236297225","send":false}' \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/compose
+
+     # Immediate D1 pause / release
+     curl -sS -X POST \
+       -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       -H "Content-Type: application/json" \
+       -d '{"pausedBy":"remote-session","durationMinutes":null}' \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/takeover
+     curl -sS -X POST \
+       -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       -H "Content-Type: application/json" \
+       -d '{"watermarks":[]}' \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/release
+
+     # Sync locally sent messages/watermarks back to D1
+     curl -sS -X POST \
+       -H "Authorization: Bearer $BOB_WORKER_ADMIN_TOKEN" \
+       -H "Content-Type: application/json" \
+       -d '{"channelId":"543915594236297225","channelName":"general","lastHandledMessageId":"...","interactionsDelta":1,"logSummary":"..."}' \
+       https://enforcer-bob-worker.mhmdmor97.workers.dev/admin/sync
+     ```
+
+2. **If `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID=becfcce518ef1eccc6bc74c50468a4d3` are also set:**
+   - Detach / re-attach the actual Cloudflare Cron Trigger (`* * * * *`):
+     ```bash
+     cd worker && npm ci
+     npm run triggers:pause    # detaches cron trigger completely (zero runs)
+     npm run triggers:resume   # re-attaches * * * * *
+     ```
+   - Apply D1 migrations, query D1, and deploy Worker edits:
+     ```bash
+     cd worker && npm ci
+     npm run typecheck && npm test && npm run build
+     npx cf d1 migrations apply 7c41691f-4c59-4555-838f-0562914d0f7d
+     npx cf deploy --prebuilt
+     ```
+
+3. **If `DISCORD_BOT_TOKEN` is also set:**
+   - Call Discord REST API directly (or start the local MCP server) for channel, role, and permission moderation or reading arbitrary channel history.
+
+4. **If required env vars are missing:**
+   - Tell the user clearly which secret name(s) to add to the cloud session environment:
+     - `BOB_WORKER_ADMIN_TOKEN` — Bob status, live D1 memory, parity compose/send, D1 pause/release
+     - `CLOUDFLARE_API_TOKEN` (+ `CLOUDFLARE_ACCOUNT_ID=becfcce518ef1eccc6bc74c50468a4d3`) — cron trigger pause/resume, D1 migrations, Worker deploys
+     - `DISCORD_BOT_TOKEN` — direct Discord server administration
+   - Never ask the user to paste secrets into git or commit `.env` / `.dev.vars`.
